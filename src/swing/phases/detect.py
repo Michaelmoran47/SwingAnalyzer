@@ -83,10 +83,12 @@ def hand_signal(seq: PoseSequence, max_gap_s: float = 0.3) -> np.ndarray:
 
 def torso_length(seq: PoseSequence) -> float:
     k = seq.keypoints
-    sh = np.nanmean(k[:, [J["left_shoulder"], J["right_shoulder"]], :2], axis=1)
-    hip = np.nanmean(k[:, [J["left_hip"], J["right_hip"]], :2], axis=1)
-    d = np.linalg.norm(sh - hip, axis=1)
-    return float(np.nanmedian(d))
+    with warnings.catch_warnings():  # frames outside a trimmed window are all missing: expected
+        warnings.simplefilter("ignore", RuntimeWarning)
+        sh = np.nanmean(k[:, [J["left_shoulder"], J["right_shoulder"]], :2], axis=1)
+        hip = np.nanmean(k[:, [J["left_hip"], J["right_hip"]], :2], axis=1)
+        d = np.linalg.norm(sh - hip, axis=1)
+        return float(np.nanmedian(d))
 
 
 def _interp_short_gaps(x: np.ndarray, max_gap: int) -> np.ndarray:

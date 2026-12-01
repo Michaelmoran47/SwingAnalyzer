@@ -46,6 +46,10 @@ seconds (reading the video's frame timestamps still takes a moment). The cache i
 on the file's path, size and modification time, so replacing the video rebuilds it; a
 damaged cache file is rebuilt automatically. It is safe to delete the folder at any time.
 
+## Trimming
+
+The sidebar trims the page to the swing (automatic, manual or off): see [trim.md](trim.md).
+
 ## Frame rate
 
 Any frame rate from 15 fps up works; the page shows what one frame is in milliseconds at low

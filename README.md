@@ -43,6 +43,7 @@ heavy model (complexity 2) is downloaded by MediaPipe on first use.
 swing info data/raw/2026-11-11_7i_dtl_01.MOV
 swing overlay data/raw/2026-11-11_7i_dtl_01.MOV -o outputs/overlay.mp4 --keypoints outputs/kps.npz
 swing label data/raw/2026-11-11_7i_dtl_01.MOV   # hand-label phases, see docs/labelling.md
+swing trim outputs/kps.npz                      # find the swing in a longer clip, see docs/trim.md
 streamlit run app/streamlit_app.py              # local demo, see docs/demo.md
 ```
 

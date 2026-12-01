@@ -11,6 +11,7 @@ from swing.io import load_jpeg_frames, probe_video
 from swing.labels import PHASES, PhaseLabels, default_label_path
 from swing.pose import PoseSequence
 from swing.render import draw_skeleton
+from swing.trim import load_trim
 
 # cv2.waitKeyEx codes for arrow / page keys (Windows; Linux/mac codes also listed).
 _LEFT, _RIGHT = {2424832, 65361, 63234}, {2555904, 65363, 63235}
@@ -53,6 +54,10 @@ def run(video: str | Path, label_path: str | Path | None = None,
     jpegs = load_jpeg_frames(video, scale, quality=92)
     seq = PoseSequence.load(keypoints) if keypoints else None
     show_skel, show_help, idx = seq is not None, True, 0
+    trim = load_trim(video)
+    if trim and trim[0] < info.frame_count:
+        idx = trim[0]  # skip the setup: open where the saved swing window starts
+        print(f"opening at frame {idx} (saved trim)")
     win = f"label: {video.name}"
     cv2.namedWindow(win, cv2.WINDOW_AUTOSIZE)
 

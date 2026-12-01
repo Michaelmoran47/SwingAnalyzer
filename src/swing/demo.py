@@ -20,6 +20,7 @@ from swing.phases.evaluate import EXPERIMENTAL_PHASES, VALIDATED_PHASES
 from swing.pose import PoseSequence
 from swing.render import draw_skeleton
 from swing.smoothing import smooth_sequence
+from swing.trim import detect_within
 
 VIDEO_SUFFIXES = {".mov", ".mp4", ".m4v"}
 
@@ -54,13 +55,15 @@ class Analysis:
     labels: PhaseLabels | None = None
     stamped_fps: float | None = None  # the file's own frame rate, when ``capture_fps`` replaced it
     impact_note: str = "impact from the hands"  # where the impact frame came from (see apply_ball_cue)
+    swing_window: tuple[int, int] | None = None  # (start, end) video frames when the clip is trimmed
     impact_from_ball: bool = False
     ball_cue: object | None = None  # swing.impact_cue.BallCue when a cue was attempted
     shaft_note: str = ""  # what the experimental shaft-parallel estimate did (empty if not tried)
 
 
 def analyze(seq: PoseSequence, view: str, window_s: float = 0.06, min_conf: float = 0.3,
-            labels: PhaseLabels | None = None, capture_fps: float | None = None) -> Analysis:
+            labels: PhaseLabels | None = None, capture_fps: float | None = None,
+            swing_window: tuple[int, int] | None = None) -> Analysis:
     """Smooth, detect phases and compute metrics.
 
     ``capture_fps`` replaces the frame rate stored with the keypoints. Use it when a clip's
@@ -72,8 +75,9 @@ def analyze(seq: PoseSequence, view: str, window_s: float = 0.06, min_conf: floa
     if capture_fps is not None and abs(capture_fps - seq.fps) > 1e-6:
         stamped, seq = seq.fps, replace(seq, fps=float(capture_fps))
     smooth = smooth_sequence(seq, min_conf, window_s=window_s)
-    phases = detect_phases(smooth)
-    return Analysis(seq, smooth, phases, compute_metrics(smooth, phases, view), view, labels, stamped)
+    phases = detect_within(smooth, *swing_window) if swing_window else detect_phases(smooth)
+    return Analysis(seq, smooth, phases, compute_metrics(smooth, phases, view), view, labels, stamped,
+                    swing_window=swing_window)
 
 
 def apply_ball_cue(a: Analysis, cue) -> Analysis:
@@ -270,6 +274,8 @@ def hand_figure(a: Analysis):
     ax2.plot(t, speed, color="#1b6ca8", lw=1.2)
     ax2.set_ylabel("hand speed (px/s)")
     ax2.set_xlabel("time (s)")
+    if a.swing_window:
+        ax2.set_xlim(a.swing_window[0] / s.fps, (a.swing_window[1] - 1) / s.fps)
     for p in PHASES:
         f = a.phases.frames.get(p)
         if f is None:

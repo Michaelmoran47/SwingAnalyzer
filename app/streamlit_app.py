@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from dataclasses import replace
 from pathlib import Path
 
 import streamlit as st
@@ -23,6 +24,8 @@ from swing.io import cached_jpeg_frames, load_jpeg_frames, probe_video, store_jp
 from swing.labels import PHASES, PhaseLabels
 from swing.phases import PhaseParams
 from swing.pose import J, PoseSequence
+from swing.smoothing import smooth_sequence
+from swing.trim import export_clip, find_swing_window, load_trim, save_trim
 
 RAW = os.environ.get("SWING_RAW_DIR", "data/raw")
 OUT = os.environ.get("SWING_OUT_DIR", "outputs")
@@ -31,6 +34,7 @@ IMG_HEIGHT = 720
 # Decoded frames are saved here (safe to delete); the first view of a clip fills it.
 CACHE = os.environ.get("SWING_CACHE_DIR", str(Path(OUT) / ".frame_cache"))
 CUE_CACHE = os.environ.get("SWING_CUE_CACHE_DIR", str(Path(OUT) / ".cue_cache"))
+TRIMS = os.environ.get("SWING_TRIMS_DIR", str(Path(OUT) / "trims"))
 
 st.set_page_config(page_title="Swing Analyzer", layout="wide")
 
@@ -182,7 +186,52 @@ fps_choice = st.sidebar.selectbox(
     help="Phase detection and metrics need the real capture rate. Leave this on the file's rate "
          "unless the file was re-timed (a swing that takes seconds instead of about a second).")
 capture_fps = None if fps_choice == "stamped" else float(fps_choice)
-a = analyze(seq, view, window_s, min_conf, data["labels"], capture_fps)
+
+# ---- trim to the swing: setup and waiting are hidden; frame numbers stay the original video's
+n_frames = len(seq)
+saved_trim = load_trim(data["video"], TRIMS) if mode == "Saved analysis" else None
+smooth_for_trim = smooth_sequence(replace(seq, fps=capture_fps or seq.fps), min_conf, window_s=window_s)
+auto = find_swing_window(smooth_for_trim)
+st.sidebar.divider()
+trim_mode = st.sidebar.radio(
+    "Trim to the swing", ["Auto", "Manual", "Whole clip"], index=1 if saved_trim else 0,
+    key=f"trim_mode_{data['source']}",
+    help="Auto finds the swing from the hands going above the shoulders, dipping through impact and going "
+         "up again. Manual lets you set the frames yourself and save them for this clip.")
+trim = None
+if trim_mode == "Auto":
+    if auto:
+        trim = (auto.start, auto.end)
+        st.sidebar.caption(auto.note)
+    else:
+        st.sidebar.caption("No swing found automatically (half swings and chips are not detected). "
+                           "Choose Manual to set the frames.")
+elif trim_mode == "Manual":
+    initial = saved_trim or ((auto.start, auto.end) if auto else (0, n_frames))
+    initial = (min(initial[0], n_frames - 2), min(initial[1], n_frames))
+    # Seeded once, then re-assigned each run: a change of smoothing or mode must not discard your window.
+    trim_key = f"trim_{data['source']}"
+    st.session_state[trim_key] = st.session_state.get(trim_key, st.session_state.get("_" + trim_key, initial))
+    lo_m, hi_m = st.sidebar.slider("Frames to keep (start, end)", 0, n_frames, key=trim_key)
+    st.session_state["_" + trim_key] = (lo_m, hi_m)
+    if hi_m - lo_m >= 2:
+        trim = (lo_m, hi_m)
+        # uploads are not kept under a stable name, so there is nothing to remember them by
+        if mode == "Saved analysis" and st.sidebar.button(
+                "Save this trim", help="Remembered for this clip; the label tool opens here too."):
+            save_trim(data["video"], lo_m, hi_m, TRIMS)
+            st.sidebar.success("Saved.")
+    else:
+        st.sidebar.caption("The window must hold at least 2 frames.")
+lo, hi = trim if trim else (0, n_frames)
+if trim and st.sidebar.button("Save a cropped copy of the video",
+                              help="Writes a re-encoded mp4 of just these frames. The original is not touched."):
+    target = Path(OUT) / f"{Path(data['video']).stem}_swing.mp4"
+    with st.spinner("Writing the cropped copy..."):
+        export_clip(data["video"], target, lo, hi, info.fps)
+    st.sidebar.success(f"Written to `{target}`.")
+
+a = analyze(seq, view, window_s, min_conf, data["labels"], capture_fps, swing_window=trim)
 fps_used = a.smooth.fps
 _four = [a.phases.frames.get(p) for p in ("address", "takeaway", "top", "impact")]
 if use_ball and None not in _four and all(x < y for x, y in zip(_four, _four[1:])):
@@ -222,27 +271,33 @@ if mode == "Upload a video":
 st.caption(f"{data['source']} | backend: **{data['backend']}** | {info.width}x{info.height}, "
            f"{fps_used:.1f} fps{' (set by you)' if a.stamped_fps else ''}, {info.frame_count} frames | "
            f"view: **{view}**")
+if trim:
+    st.caption(f"Showing the swing: frames **{lo}–{hi - 1}** of {n_frames} ({(hi - lo) / fps_used:.2f} s). "
+               "Frame numbers are the original video's.")
 
 tab_frames, tab_phases, tab_metrics, tab_traj, tab_about = st.tabs(
     ["Frames", "Phases", "Metrics", "Hand trajectory", "About"])
 
 with tab_frames:
-    n = len(jpegs)
-    start = a.phases.frames.get("address") or 0
-    if "frame" not in st.session_state or st.session_state.get("_clip") != data["source"]:
-        st.session_state["frame"] = int(min(start, n - 1))
+    first, last = lo, min(hi, len(jpegs)) - 1
+    start = a.phases.frames.get("address") or first
+    if ("frame" not in st.session_state or st.session_state.get("_clip") != data["source"]
+            or not first <= st.session_state["frame"] <= last):
+        st.session_state["frame"] = int(min(max(start, first), last))
         st.session_state["_clip"] = data["source"]
+    # re-assigned so the position survives the slider's range changing with the trim
+    st.session_state["frame"] = st.session_state["frame"]
 
     def _jump():
         f = a.phases.frames.get(st.session_state["_jump"])
         if f is not None:
-            st.session_state["frame"] = int(min(f, n - 1))
+            st.session_state["frame"] = int(min(max(f, first), last))
 
     c1, c2 = st.columns([1, 2])
     with c2:
         st.selectbox("Jump to detected phase", [p for p in PHASES if a.phases.frames.get(p) is not None],
                      key="_jump", on_change=_jump, index=None, placeholder="choose a phase")
-        st.slider("Frame", 0, n - 1, key="frame")
+        st.slider("Frame", first, last, key="frame")
         show = st.checkbox("Show skeleton", True)
         use_raw = st.checkbox("Raw keypoints (not smoothed)", False)
     idx = st.session_state["frame"]
@@ -297,7 +352,7 @@ with tab_metrics:
 with tab_traj:
     # Streamlit runs every tab's code on each rerun; drawing takes ~0.5 s, so draw only on change.
     fig_key = (data["source"], id(seq), view, window_s, min_conf, data["labels"] is not None, fps_used,
-               a.phases.frames.get("impact"))
+               a.phases.frames.get("impact"), trim)
     if st.session_state.get("_fig_key") != fig_key:
         st.session_state["_fig"], st.session_state["_fig_key"] = hand_figure(a), fig_key
     st.pyplot(st.session_state["_fig"])

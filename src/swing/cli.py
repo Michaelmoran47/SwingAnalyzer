@@ -144,6 +144,41 @@ def _cmd_metrics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_trim(args: argparse.Namespace) -> int:
+    from swing.pose import PoseSequence
+    from swing.smoothing import smooth_sequence
+    from swing.trim import export_clip, find_swing_window, save_trim
+
+    seq = smooth_sequence(PoseSequence.load(args.keypoints))
+    if args.start is not None or args.end is not None:
+        start = args.start if args.start is not None else seq.start_frame
+        end = args.end if args.end is not None else seq.start_frame + len(seq)
+        if not 0 <= start < end:
+            raise ValueError(f"need 0 <= --start < --end, got {start}, {end}")
+        note = "window set by you"
+    else:
+        window = find_swing_window(seq)
+        if window is None:
+            print("no swing found (hands never went above the shoulders, dipped and went above again); "
+                  "set the window yourself with --start and --end", file=sys.stderr)
+            return 1
+        start, end, note = window.start, window.end, window.note
+    total = seq.start_frame + len(seq)
+    print(f"swing window: frames {start}-{end - 1} of {total} ({end - start} frames, "
+          f"{(end - start) / seq.fps:.2f} s at {seq.fps:.1f} fps)")
+    print(note)
+    if (args.save or args.output) and not args.video:
+        raise ValueError("--save and -o need --video")
+    if args.save:
+        print(f"saved -> {save_trim(args.video, start, end)} (the demo and label tool use it)")
+    if args.output:
+        from swing.io import probe_video
+
+        n = export_clip(args.video, args.output, start, end, probe_video(args.video).fps)
+        print(f"cropped copy ({n} frames) -> {args.output}")
+    return 0
+
+
 def _cmd_overlay(args: argparse.Namespace) -> int:
     from swing.pose import PoseSequence, estimate_video, get_estimator
     from swing.render import write_overlay_video
@@ -251,6 +286,15 @@ def main(argv: list[str] | None = None) -> int:
                     "for slo-mo clips re-timed to play slowly (e.g. 240). Your claim; not verified")
     pm.add_argument("--json", help="also write results to this file")
     pm.set_defaults(func=_cmd_metrics)
+
+    pt = sub.add_parser("trim", help="find the swing inside a clip (and optionally save a cropped copy)")
+    pt.add_argument("keypoints", help="raw keypoints .npz covering the whole clip")
+    pt.add_argument("--video", help="the clip, needed for --save and -o")
+    pt.add_argument("--start", type=int, help="set the first frame yourself")
+    pt.add_argument("--end", type=int, help="set the end frame (exclusive) yourself")
+    pt.add_argument("--save", action="store_true", help="remember this window for the demo and label tool")
+    pt.add_argument("-o", "--output", help="write a cropped mp4 copy here (re-encoded)")
+    pt.set_defaults(func=_cmd_trim)
 
     args = p.parse_args(argv)
     try:
