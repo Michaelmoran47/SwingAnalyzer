@@ -121,6 +121,7 @@ def _run():
 def test_app_renders_saved_analysis(demo_dirs):
     _, truth = demo_dirs
     at = _run()
+    next(r for r in at.radio if r.label == "Trim to the swing").set_value("Whole clip").run()  # truth is in video frames
     assert not at.exception
     assert at.title[0].value == "Swing Analyzer"
     assert any("Unvalidated" in w.value for w in at.warning)

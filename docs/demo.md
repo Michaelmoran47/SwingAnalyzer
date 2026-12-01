@@ -48,7 +48,7 @@ damaged cache file is rebuilt automatically. It is safe to delete the folder at 
 
 ## Trimming
 
-The sidebar trims the page to the swing (automatic, manual or off): see [trim.md](trim.md).
+The sidebar crops the clip to the swing (automatic, manual or off) before analysis, and the cropped clip's frames start at 0: see [trim.md](trim.md).
 
 ## Frame rate
 

@@ -8,8 +8,9 @@ swing. With several candidates (practice swings, a looping video) the pair with 
 dip is taken: a real downswing is the quickest way from high hands to high hands.
 
 The window runs from before the takeaway to after the follow-through, with margins sized
-relative to the swing itself. Trimming does **not** renumber frames: keypoints outside the
-window are masked as missing, so frame indices (and hand labels) still refer to the video.
+relative to the swing itself. Cropping happens *first*: the cropped clip is analysed as a clip
+of its own, so its frame numbers start at 0 (``crop_sequence``, ``crop_labels``). The window
+itself is expressed in the original video's frame numbers.
 
 It cannot find half swings, chips or putts (hands never get above the shoulders), or a clip
 that stops before the follow-through; use a manual window then.
@@ -117,22 +118,24 @@ def find_swing_window(seq: PoseSequence) -> SwingWindow | None:
     return SwingWindow(start + seq.start_frame, end + seq.start_frame, len(pairs), note)
 
 
-def apply_window(seq: PoseSequence, start: int, end: int) -> PoseSequence:
-    """``seq`` with every frame outside ``[start, end)`` (video indices) masked as missing."""
+def crop_sequence(seq: PoseSequence, start: int, end: int) -> PoseSequence:
+    """The frames ``[start, end)`` (video indices) of ``seq`` as a clip of its own: frame 0 is ``start``."""
     lo, hi = max(0, start - seq.start_frame), min(len(seq), end - seq.start_frame)
     if hi <= lo:
         raise ValueError(f"empty window {start}-{end} for a sequence covering "
                          f"{seq.start_frame}-{seq.start_frame + len(seq) - 1}")
-    k = seq.keypoints.copy()
-    outside = np.ones(len(seq), bool)
-    outside[lo:hi] = False
-    k[outside, :, :2] = np.nan
-    k[outside, :, 2] = 0.0
-    filled = None
-    if seq.filled is not None:
-        filled = seq.filled.copy()
-        filled[outside] = False
-    return replace(seq, keypoints=k, filled=filled)
+    filled = None if seq.filled is None else seq.filled[lo:hi].copy()
+    return replace(seq, keypoints=seq.keypoints[lo:hi].copy(), filled=filled, start_frame=0)
+
+
+def crop_labels(labels, start: int, end: int):
+    """Hand labels for the cropped clip: shifted by ``-start``; labels outside the window are dropped."""
+    from swing.labels import PhaseLabels
+
+    n = end - start
+    kept = {p: f - start for p, f in labels.labels.items() if start <= f < end}
+    ranges = {p: (lo - start, hi - start) for p, (lo, hi) in labels.ranges.items() if start <= lo and hi < end}
+    return PhaseLabels(labels.video, labels.fps, n, kept, notes=labels.notes, ranges=ranges)
 
 
 # --------------------------------------------------------------------------- a saved manual window
@@ -190,25 +193,3 @@ def export_clip(video: str | Path, out: str | Path, start: int, end: int, fps: f
     if n == 0:
         raise ValueError(f"no frames in the range {start}-{end}")
     return n
-
-
-# --------------------------------------------------------------------------- detection with a window
-
-def detect_within(smooth: PoseSequence, start: int, end: int):
-    """Phase detection for a clip trimmed to ``[start, end)``.
-
-    The whole clip is analysed first, and kept if every detected phase falls inside the window:
-    the quiet setup frames are where the takeaway rule learns the clip's noise level, so cutting
-    them out made takeaway *worse* on one labelled clip (+15 to +40 frames). Only when the
-    whole-clip result lands outside the window (setup movement fooled it, or you chose another
-    swing) is detection run again on the window alone, and a warning says so.
-    """
-    from swing.phases import detect_phases
-
-    full = detect_phases(smooth)
-    found = [f for f in full.frames.values() if f is not None]
-    if found and all(start <= f < end for f in found):
-        return full
-    res = detect_phases(apply_window(smooth, start, end))
-    res.warnings.append("phases were detected inside the trimmed window only (the whole-clip result fell outside it)")
-    return res

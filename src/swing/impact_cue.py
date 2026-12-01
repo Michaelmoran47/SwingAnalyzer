@@ -240,12 +240,13 @@ def ball_roi(seq: PoseSequence, address: int, frame_shape: tuple[int, int, int])
     return (x0, y0, x1, y1), torso
 
 
-def ball_cue(video, seq: PoseSequence, frames: dict[str, int | None]) -> BallCue:
+def ball_cue(video, seq: PoseSequence, frames: dict[str, int | None], offset: int = 0) -> BallCue:
     """Find the frame the ball leaves the tee, given the clip, its smoothed keypoints and phases.
 
     ``frames`` needs ``address``, ``takeaway``, ``top`` and ``impact`` (the hand-based estimate, used only to
     bound the window and to sanity-check the answer). Returns ``BallCue(None, ...)`` with a note
-    when the picture does not support an answer.
+    when the picture does not support an answer. ``offset`` is the video frame that is frame 0 of
+    ``seq`` and ``frames`` (a clip cropped to the swing).
     """
     a, top, imp = frames.get("address"), frames.get("top"), frames.get("impact")
     tk = frames.get("takeaway")
@@ -261,7 +262,8 @@ def ball_cue(video, seq: PoseSequence, frames: dict[str, int | None]) -> BallCue
     first = w0
     roi = None
     crops: list[np.ndarray] = []
-    for i, f in iter_frames(video, 0, end + 1):
+    for i, f in iter_frames(video, offset, offset + end + 1):
+        i -= offset
         if roi is None:
             roi, torso = ball_roi(seq, a, f.shape)
             if roi is None:

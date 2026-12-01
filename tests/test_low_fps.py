@@ -152,6 +152,7 @@ def test_app_capture_rate_control_clears_the_warning_and_says_it_is_your_claim(s
     _, truth = stretched_dirs
     at = _run()
     _fps_box(at).set_value("240").run()
+    next(r for r in at.radio if r.label == "Trim to the swing").set_value("Whole clip").run()  # truth is in video frames
     assert not at.exception
     assert not any("real-time swing" in w.value for w in at.warning)
     assert any("Timings assume" in i.value and "240" in i.value for i in at.info)

@@ -25,7 +25,7 @@ from swing.labels import PHASES, PhaseLabels
 from swing.phases import PhaseParams
 from swing.pose import J, PoseSequence
 from swing.smoothing import smooth_sequence
-from swing.trim import export_clip, find_swing_window, load_trim, save_trim
+from swing.trim import crop_labels, crop_sequence, export_clip, find_swing_window, load_trim, save_trim
 
 RAW = os.environ.get("SWING_RAW_DIR", "data/raw")
 OUT = os.environ.get("SWING_OUT_DIR", "outputs")
@@ -212,7 +212,7 @@ elif trim_mode == "Manual":
     # Seeded once, then re-assigned each run: a change of smoothing or mode must not discard your window.
     trim_key = f"trim_{data['source']}"
     st.session_state[trim_key] = st.session_state.get(trim_key, st.session_state.get("_" + trim_key, initial))
-    lo_m, hi_m = st.sidebar.slider("Frames to keep (start, end)", 0, n_frames, key=trim_key)
+    lo_m, hi_m = st.sidebar.slider("Original frames to keep (start, end)", 0, n_frames, key=trim_key)
     st.session_state["_" + trim_key] = (lo_m, hi_m)
     if hi_m - lo_m >= 2:
         trim = (lo_m, hi_m)
@@ -231,15 +231,21 @@ if trim and st.sidebar.button("Save a cropped copy of the video",
         export_clip(data["video"], target, lo, hi, info.fps)
     st.sidebar.success(f"Written to `{target}`.")
 
-a = analyze(seq, view, window_s, min_conf, data["labels"], capture_fps, swing_window=trim)
+seq_full = seq
+# Cropping comes first: from here on the page works on the cropped clip, whose frame 0 is frame `lo` of the video.
+if trim:
+    seq = crop_sequence(seq, lo, hi)
+    if data["labels"] is not None:
+        data = {**data, "labels": crop_labels(data["labels"], lo, hi)}
+a = analyze(seq, view, window_s, min_conf, data["labels"], capture_fps, crop_start=lo)
 fps_used = a.smooth.fps
 _four = [a.phases.frames.get(p) for p in ("address", "takeaway", "top", "impact")]
 if use_ball and None not in _four and all(x < y for x, y in zip(_four, _four[1:])):
     with st.spinner("Looking for the ball in the video (first time only; the answer is remembered)..."):
-        a = apply_ball_cue(a, ball_cue_cached(data["video"], a, CUE_CACHE))
+        a = apply_ball_cue(a, ball_cue_cached(data["video"], a, CUE_CACHE, lo))
 if use_shaft and a.phases.frames.get("takeaway") is not None and a.phases.frames.get("top") is not None:
     with st.spinner("Looking for the club shaft in the backswing (experimental; first time only)..."):
-        a = apply_shaft_cue(a, shaft_cue_cached(data["video"], a, CUE_CACHE))
+        a = apply_shaft_cue(a, shaft_cue_cached(data["video"], a, CUE_CACHE, lo))
 MIN_FPS = PhaseParams().min_fps
 if fps_used < MIN_FPS:
     st.error(f"This clip's timeline is {fps_used:.1f} fps, below the {MIN_FPS:.0f} fps the phase rules "
@@ -264,22 +270,24 @@ if capture_fps is None and stamped < 100:
         st.dataframe(slowdown_scan(seq, view, window_s, min_conf), hide_index=True, use_container_width=True)
 scale = min(1.0, IMG_HEIGHT / info.height)
 jpegs = cached_frames(str(data["video"]), _mtime(data["video"]), scale, mode == "Saved analysis")
+all_jpegs = jpegs  # the save panel keeps the whole upload
+jpegs = jpegs[lo:hi]
 
 if mode == "Upload a video":
-    save_panel(data, jpegs, scale)
+    save_panel(data, all_jpegs, scale)
 
 st.caption(f"{data['source']} | backend: **{data['backend']}** | {info.width}x{info.height}, "
            f"{fps_used:.1f} fps{' (set by you)' if a.stamped_fps else ''}, {info.frame_count} frames | "
            f"view: **{view}**")
 if trim:
-    st.caption(f"Showing the swing: frames **{lo}–{hi - 1}** of {n_frames} ({(hi - lo) / fps_used:.2f} s). "
-               "Frame numbers are the original video's.")
+    st.caption(f"Cropped to the swing: {hi - lo} of {n_frames} frames ({(hi - lo) / fps_used:.2f} s). "
+               f"Frame 0 below is frame {lo} of the original video; the cropped clip is what is analysed.")
 
 tab_frames, tab_phases, tab_metrics, tab_traj, tab_about = st.tabs(
     ["Frames", "Phases", "Metrics", "Hand trajectory", "About"])
 
 with tab_frames:
-    first, last = lo, min(hi, len(jpegs)) - 1
+    first, last = 0, len(jpegs) - 1
     start = a.phases.frames.get("address") or first
     if ("frame" not in st.session_state or st.session_state.get("_clip") != data["source"]
             or not first <= st.session_state["frame"] <= last):
@@ -351,8 +359,8 @@ with tab_metrics:
 
 with tab_traj:
     # Streamlit runs every tab's code on each rerun; drawing takes ~0.5 s, so draw only on change.
-    fig_key = (data["source"], id(seq), view, window_s, min_conf, data["labels"] is not None, fps_used,
-               a.phases.frames.get("impact"), trim)
+    fig_key = (data["source"], id(seq_full), view, window_s, min_conf, data["labels"] is not None, fps_used,
+               a.phases.frames.get("impact"), trim)  # trim: the cropped clip is a different clip
     if st.session_state.get("_fig_key") != fig_key:
         st.session_state["_fig"], st.session_state["_fig_key"] = hand_figure(a), fig_key
     st.pyplot(st.session_state["_fig"])

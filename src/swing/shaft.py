@@ -186,7 +186,8 @@ def crossing_from_readings(frames: np.ndarray, elevations: np.ndarray, weights: 
 
 # --------------------------------------------------------------------------- orchestration
 
-def shaft_cue(video, seq: PoseSequence, frames: dict[str, int | None], max_readings: int = 90) -> ShaftCue:
+def shaft_cue(video, seq: PoseSequence, frames: dict[str, int | None], max_readings: int = 90,
+              offset: int = 0) -> ShaftCue:
     """Estimate the shaft-parallel frame for one clip.
 
     ``seq`` is the smoothed keypoints (hands, elbows, torso); ``frames`` needs ``takeaway`` and
@@ -206,7 +207,8 @@ def shaft_cue(video, seq: PoseSequence, frames: dict[str, int | None], max_readi
     step = max(1, int(round((top - tk) / max_readings)))
     want = set(range(tk, top + 1, step))
     fs, es, ws = [], [], []
-    for i, f in iter_frames(video, 0, top + 1):
+    for i, f in iter_frames(video, offset, offset + top + 1):
+        i -= offset  # ``offset`` = the video frame that is frame 0 of ``seq`` (a cropped clip)
         if i not in want:
             continue
         with warnings.catch_warnings():

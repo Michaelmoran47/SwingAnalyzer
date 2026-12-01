@@ -3,8 +3,11 @@
 A phone clip usually starts with setup and ends with waiting. Trimming hides those frames,
 automatically or by hand. Code: `src/swing/trim.py`.
 
-**Frame numbers do not change.** Frames outside the window are hidden and masked, not
-renumbered, so hand labels and detected frames still refer to the original video.
+**Cropping comes first, and the cropped clip starts at frame 0.** Everything after the crop
+(smoothing, phase detection, metrics, the ball and shaft cues, the frame slider, the plots) works on
+the cropped clip as if it were the whole video. The page says which original frame is its frame 0.
+Hand labels from the label tool are in original frame numbers; the page shifts them to match and
+drops any outside the window. The window you set or save is in original frame numbers.
 
 ## In the demo
 
@@ -42,13 +45,18 @@ follow-through. Set those by hand.
 
 ## Effect on detection
 
-Phases are first detected on the whole clip and that result is kept when it falls inside the
-window; only otherwise is detection repeated on the window alone (with a note). The reason: the
-quiet setup frames are where the takeaway rule learns the clip's noise level, and cutting them
-out moved takeaway on one labelled clip from 15 to 40 frames away from the hand label.
+The quiet setup frames are where the takeaway rule learns a clip's noise level, so cutting them
+changes takeaway (the margin kept before the swing is a share of the swing's length). Measured
+on the labelled clips, with errors against the hand label (frames; negative = early):
 
-On the three clips used so far, each automatic window contains every hand label for that clip.
-That is a check on three swings, not an accuracy result.
+| clip | takeaway, whole clip | takeaway, cropped first |
+|---|---|---|
+| IMG_6004 | -16 | +8 |
+| IMG_6003 (240 fps) | +15 | +40 |
+| screen recording | -35 | -35 |
+
+Top, impact and finish came out identical on all three (`python scripts/trim_effect.py`).
+Three swings, one annotator: this is a measurement, not a tuned result.
 
 ## What it does not speed up
 

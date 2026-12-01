@@ -4,9 +4,8 @@ import pytest
 from swing.cli import main
 from swing.demo import analyze
 from swing.io import probe_video
-from swing.phases import detect_phases
 from swing.pose import J, PoseSequence
-from swing.trim import (apply_window, detect_within, export_clip, find_swing_window, load_trim, save_trim)
+from swing.trim import crop_labels, crop_sequence, export_clip, find_swing_window, load_trim, save_trim
 from test_demo import _run, _scaled_seq, demo_dirs  # noqa: F401  (fixtures)
 from test_phases import FPS, _seq_from_hands, synthetic_hands
 
@@ -49,43 +48,53 @@ def test_no_swing_when_hands_stay_low():
     assert find_swing_window(_seq_from_hands(hands)) is None
 
 
-def test_apply_window_masks_without_renumbering():
+def test_crop_sequence_renumbers_from_zero():
     seq, _ = _long_clip()
-    out = apply_window(seq, 100, 200)
-    assert len(out) == len(seq) and out.start_frame == seq.start_frame
-    wrist = J["left_wrist"]
-    assert np.isnan(out.keypoints[99, wrist, 0]) and np.isnan(out.keypoints[200, wrist, 0])
-    assert out.keypoints[100, wrist, 0] == seq.keypoints[100, wrist, 0]
-    assert out.keypoints[99, wrist, 2] == 0
-    assert np.isfinite(seq.keypoints[99, wrist, 0])  # the input is untouched
+    out = crop_sequence(seq, 100, 200)
+    assert len(out) == 100 and out.start_frame == 0
+    assert np.array_equal(out.keypoints, seq.keypoints[100:200], equal_nan=True)
+    out.keypoints[0] = 0
+    assert seq.keypoints[100, J["left_wrist"], 0] != 0  # a copy, not a view
+    shifted = crop_sequence(_seq_from_hands(synthetic_hands()[0], start_frame=500), 520, 540)
+    assert len(shifted) == 20
     with pytest.raises(ValueError):
-        apply_window(seq, len(seq) + 5, len(seq) + 10)
+        crop_sequence(seq, len(seq) + 5, len(seq) + 10)
 
 
-def test_detect_within_keeps_the_whole_clip_result_when_it_fits():
-    seq, _ = _long_clip()
+def test_cropped_clip_is_analysed_from_frame_zero():
+    seq, t = _long_clip()
     w = find_swing_window(seq)
-    res = detect_within(seq, w.start, w.end)
-    assert res.frames == detect_phases(seq).frames
-    assert not any("trimmed window" in m for m in res.warnings)
+    full = analyze(seq, "dtl")
+    cropped = analyze(crop_sequence(seq, w.start, w.end), "dtl", crop_start=w.start)
+    assert cropped.crop_start == w.start and len(cropped.smooth) == w.length
+    for phase in ("top", "impact"):
+        assert abs(cropped.phases.frames[phase] + w.start - full.phases.frames[phase]) <= 2
+    assert cropped.phases.frames["top"] < w.length
 
 
-def test_detect_within_detects_inside_a_window_that_excludes_the_whole_clip_result():
-    swing, t = synthetic_hands(still_s=2.0)
-    two = _seq_from_hands(np.vstack([swing, swing]))
-    full = detect_phases(two).frames
-    # pick the other swing from the one the whole-clip pass chose
-    first = full["impact"] < len(swing)
-    start, end = (len(swing), 2 * len(swing)) if first else (0, len(swing))
-    res = detect_within(two, start, end)
-    assert all(start <= f < end for f in res.frames.values() if f is not None)
-    assert any("trimmed window" in m for m in res.warnings)
+def test_crop_labels_shift_and_drop():
+    from swing.labels import PhaseLabels
+
+    lab = PhaseLabels("v.mov", 240.0, 1000, {"takeaway": 120, "impact": 300, "finish": 900}, ranges={"top": (280, 320)})
+    out = crop_labels(lab, 100, 500)
+    assert out.frame_count == 400 and out.labels == {"takeaway": 20, "impact": 200}
+    assert out.ranges == {"top": (180, 220)}
+    assert crop_labels(lab, 400, 500).ranges == {}
 
 
-def test_analyze_records_the_window():
-    seq, _ = _scaled_seq()
-    assert analyze(seq, "dtl").swing_window is None
-    assert analyze(seq, "dtl", swing_window=(5, len(seq))).swing_window == (5, len(seq))
+def test_cues_read_the_video_at_the_crop_offset(monkeypatch):
+    import swing.impact_cue as ic
+    import swing.shaft as sh
+
+    seen = []
+    for mod in (ic, sh):
+        monkeypatch.setattr(mod, "iter_frames", lambda v, a, b: seen.append((a, b)) or iter(()))
+    seq, _ = _long_clip()
+    frames = {"address": 10, "takeaway": 20, "top": 80, "impact": 100}
+    ic.ball_cue("v.mov", seq, frames, offset=300)
+    sh.shaft_cue("v.mov", seq, frames, offset=300)
+    assert seen[0][0] == 300 and seen[0][1] > 300
+    assert seen[1] == (300, 381)
 
 
 def test_save_and_load_trim(tmp_path):
@@ -132,15 +141,16 @@ def test_app_trim_modes(demo_dirs, tmp_path, monkeypatch):  # noqa: F811
     assert not at.exception
     whole = next(s for s in at.slider if s.label == "Frame")
     assert whole.min == 0 and whole.max >= auto_range[1]
+    assert auto_range[0] == 0  # the cropped clip starts at frame 0
 
     next(r for r in at.radio if r.label == "Trim to the swing").set_value("Manual").run()
-    next(s for s in at.slider if s.label.startswith("Frames to keep")).set_value((20, 120)).run()
+    next(s for s in at.slider if s.label.startswith("Original frames to keep")).set_value((20, 120)).run()
     assert not at.exception
     frame = next(s for s in at.slider if s.label == "Frame")
-    assert (frame.min, frame.max) == (20, 119) and 20 <= frame.value <= 119
+    assert (frame.min, frame.max) == (0, 99) and 0 <= frame.value <= 99
     # a smoothing change must not discard the hand-set window
     next(s for s in at.slider if s.label.startswith("Smoothing")).set_value(0.08).run()
-    assert next(s for s in at.slider if s.label.startswith("Frames to keep")).value == (20, 120)
+    assert next(s for s in at.slider if s.label.startswith("Original frames to keep")).value == (20, 120)
     next(b for b in at.button if b.label == "Save this trim").click().run()
     assert not at.exception
     assert load_trim("swing.mp4", tmp_path / "trims") == (20, 120)
