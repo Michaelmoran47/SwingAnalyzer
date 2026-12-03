@@ -44,7 +44,8 @@ swing info data/raw/2026-11-11_7i_dtl_01.MOV
 swing overlay data/raw/2026-11-11_7i_dtl_01.MOV -o outputs/overlay.mp4 --keypoints outputs/kps.npz
 swing label data/raw/2026-11-11_7i_dtl_01.MOV   # hand-label phases, see docs/labelling.md
 swing trim outputs/kps.npz                      # find the swing in a longer clip, see docs/trim.md
-streamlit run app/streamlit_app.py              # local demo, see docs/demo.md
+streamlit run app/streamlit_app.py              # upload a swing, see docs/demo.md;
+                                                # results are saved to outputs/swings (docs/library.md)
 ```
 
 The overlay keeps the source frame rate, so slo-mo stays slo-mo. Lead (left) side

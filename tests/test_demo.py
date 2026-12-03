@@ -115,7 +115,10 @@ def tmp_path_of(demo_dirs):
 
 def _run():
     from streamlit.testing.v1 import AppTest
-    return AppTest.from_file(str(APP), default_timeout=180).run()
+    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    if not at.exception:
+        at.sidebar.radio[0].set_value("A clip on this machine").run()
+    return at
 
 
 def test_app_renders_saved_analysis(demo_dirs):
@@ -124,8 +127,8 @@ def test_app_renders_saved_analysis(demo_dirs):
     next(r for r in at.radio if r.label == "Trim to the swing").set_value("Whole clip").run()  # truth is in video frames
     assert not at.exception
     assert at.title[0].value == "Swing Analyzer"
-    assert any("Unvalidated" in w.value for w in at.warning)
-    assert len(at.tabs) == 5
+    assert {m.label for m in at.metric} >= {"Backswing", "Downswing", "Tempo", "Spine, address"}
+    assert len(list((tmp_path_of(demo_dirs) / "outputs" / "swings").glob("*/swing.json"))) == 1  # saved
     phases = at.dataframe[0].value.set_index("phase")
     assert abs(phases.loc["top", "frame"] - truth["top"]) <= 3
     assert phases.loc["top", "your label"] == truth["top"]

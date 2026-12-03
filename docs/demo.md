@@ -15,36 +15,34 @@ On Windows, `scripts/run_demo.bat` does the same and opens the browser for you; 
 window to stop the demo. To make a desktop shortcut to it, right-click the file, choose
 Show more options, then Send to, then Desktop (create shortcut).
 
-## Two ways in
+## What the page does
 
-- **Saved analysis.** Lists videos in `data/raw/` and, for each, the keypoint files in
-  `outputs/` whose name starts with the clip name (made with
-  `swing overlay <clip> --keypoints outputs/<clip>.npz`, any backend). Only raw keypoints
-  covering the whole clip are offered; already-smoothed and partial files are skipped
-  with the reason shown. Hand labels from `data/labels/<clip>.json` are used if present.
-- **Upload a video.** Runs MediaPipe on the uploaded file, on this machine (about 15
-  frames per second on a laptop CPU; a 240 fps clip takes a couple of minutes). RTMPose
-  is not offered here: use the CLI, then pick the saved analysis. By default nothing is
-  kept: the video sits in a temporary folder and the keypoints live in the page session,
-  so they are lost when you restart the server.
-  - **Keep this analysis.** After an upload is analysed, the sidebar offers a name and a
-    **Save clip and keypoints** button. It copies the video to `data/raw/` and the raw
-    keypoints to `outputs/` (and stores the decoded frames in the cache, so no second
-    decode), after which the clip appears under *Saved analysis* and opens quickly.
-    Nothing is saved unless you press it. It never overwrites: if the name is taken
-    (any video extension, or an existing keypoint file) it says so and writes nothing.
-    The name is reduced to letters, digits, dot, dash and underscore.
+Upload a swing in the sidebar, choose the camera view and press **Analyse swing**. MediaPipe runs
+on this machine (about 15 frames per second on a laptop CPU, so a couple of minutes for a 240 fps
+clip). The page then shows:
 
-Keypoint files are matched to videos by name: `<clip>.npz` or `<clip>_<anything>.npz`.
-When one name is a prefix of another (`swing` and `swing_2`), each file goes to the clip
-with the longest matching name.
+- the **address, top, impact and finish** frames with the skeleton drawn on them;
+- **Timing**: backswing, downswing, tempo;
+- **Angles and positions** that this camera view can measure (spine angle at address, top and
+  impact; hips toward the ball from down-the-line; hip slide, head sway and turn proxies from
+  face-on), with the ones it cannot measure named below;
+- collapsed sections for details: *Frame by frame*, *Phase details*, *All measurements*,
+  *Hand trajectory* and *Saved swings*.
 
-The first view of a clip decodes every frame once and saves the shrunken frames to
-`outputs/.frame_cache/` (measured on `IMG_6004`, 1551 frames of 1080x1920: 46.5 s the
-first time, 0.2 s from the cache, 70 MB on disk). After that, launches open in a few
-seconds (reading the video's frame timestamps still takes a moment). The cache is keyed
-on the file's path, size and modification time, so replacing the video rebuilds it; a
-damaged cache file is rebuilt automatically. It is safe to delete the folder at any time.
+Every analysed swing is **saved automatically** to the swing library in `outputs/swings/`
+(measurements and keypoints, not the video); see [library.md](library.md).
+
+Everything else (capture frame rate, trimming, smoothing, keypoint confidence, the ball and shaft
+cues) sits under **Advanced settings** in the sidebar with working defaults.
+
+**A clip on this machine** (the other choice under *Source*) lists videos in `data/raw/` that
+already have keypoints in `outputs/` (made with `swing overlay <clip> --keypoints
+outputs/<clip>.npz`, any backend). Hand labels from `data/labels/<clip>.json` are used if
+present, which is how the detectors are checked. Keypoint files are matched by name:
+`<clip>.npz` or `<clip>_<anything>.npz`; smoothed and partial files are skipped with the reason.
+
+Decoded frames of local clips are cached in `outputs/.frame_cache/` (safe to delete). Uploads
+live in a temporary folder for the session only.
 
 ## Trimming
 
@@ -69,21 +67,20 @@ columns, not only the yes/no. It cannot say which row is true.
 The sidebar **Capture frame rate** control (default: the rate stamped in the file) lets you say
 the clip was recorded at 240 or 120 fps and re-timed to play slowly. The page then says all
 timings assume that rate and that this is your claim. The chosen rate is also used for the times
-on the Frames tab and the plot. Below 15 fps nothing is computed.
+in *Frame by frame* and the plot. Below 15 fps nothing is computed.
 
 ## Impact from the ball
 
 The sidebar option **Find impact from the ball** (on by default) looks in the video for the
 ball on the tee and takes impact as the first frame it leaves; see [impact_cue.md](impact_cue.md).
-The Phases tab says which source was used. If no ball is found, impact stays hand-based and the
+*Phase details* says which source was used. If no ball is found, impact stays hand-based and the
 reason is shown. The first time costs tens of seconds (it decodes the clip up to impact); the
 answer is remembered in `outputs/.cue_cache/`. Switch it off to skip reading the video.
 
 ## What the page says about trust
 
-The banner and tables repeat what the docs say: one swing, 2D geometry, only top and
-impact compared with hand labels, address and finish threshold-defined, metrics with
-no reference measurement, confidence not an error flag. Metrics that cannot be measured
+The page says under its title that these are 2D measurements checked on a few swings, not a
+coaching verdict. *Phase details* and *All measurements* say how each value was found. Metrics that cannot be measured
 from the chosen camera view are listed as unavailable with the reason. You choose the
 view (down-the-line or face-on); the app does not guess it.
 
@@ -94,7 +91,7 @@ view (down-the-line or face-on); the app does not guess it.
   would serve your swing frames to anyone on the network. Do not change this without a
   reason.
 - Nothing is uploaded anywhere. Folders can be changed with `SWING_RAW_DIR`,
-  `SWING_OUT_DIR`, `SWING_LABELS_DIR` and `SWING_CACHE_DIR`.
+  `SWING_OUT_DIR`, `SWING_LABELS_DIR`, `SWING_LIBRARY_DIR` and `SWING_CACHE_DIR`.
 - The raw video and keypoints are gitignored, so there is no public hosted demo.
   Publishing one needs a clip you are happy to share.
 
@@ -108,10 +105,9 @@ newest Streamlit alongside MediaPipe makes MediaPipe fail with
 
 ## Tests
 
-`tests/test_demo.py` covers the analysis layer and runs the real app headlessly
-(Streamlit's `AppTest`) against a synthetic clip: it renders, shows the caution banner,
-lists the right phase frames, switches metrics with the camera view, skips stale keypoint
-files, and shows guidance when no clip exists. Saving an upload is tested end to end (session state is
-set directly, since the test harness cannot upload a file). The upload widget and the live
-MediaPipe run inside the page are not covered by a test. Checked by hand in a browser on `IMG_6004`: frame
-jump, overlay, and all tabs.
+`tests/test_demo.py` covers the analysis layer and runs the real app headlessly (Streamlit's
+`AppTest`) against a synthetic clip: it renders the summary cards, lists the right phase frames,
+switches measurements with the camera view, saves to the library, skips stale keypoint files, and
+shows guidance when no clip exists. An analysed upload is tested by setting session state
+directly, since the test harness cannot upload a file; the upload widget and the live MediaPipe
+run inside the page are not covered by a test.

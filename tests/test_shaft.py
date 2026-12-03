@@ -10,7 +10,7 @@ from swing.phases import PhaseResult
 from swing.pose import J, PoseSequence, empty_pose
 from swing.shaft import (ShaftCue, crossing_from_readings, isotonic_increasing, refine_shaft,
                          shaft_cue, shaft_elevation)
-from test_demo import APP, demo_dirs  # noqa: F401  (fixture re-used by the app test)
+from test_demo import APP, _run, demo_dirs  # noqa: F401  (fixture re-used by the app test)
 
 TORSO = 100.0
 HANDS = (300.0, 300.0)
@@ -250,7 +250,7 @@ def test_shaft_cue_cached_runs_once(shaft_video, tmp_path, monkeypatch):
 def test_app_offers_shaft_parallel_off_by_default_and_survives_turning_it_on(demo_dirs):  # noqa: F811
     from streamlit.testing.v1 import AppTest
 
-    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    at = _run()
     box = next(c for c in at.sidebar.checkbox if "shaft-parallel" in c.label)
     assert box.value is False and "experimental" in box.label.lower()
     box.check().run()

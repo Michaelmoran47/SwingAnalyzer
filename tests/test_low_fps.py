@@ -135,7 +135,10 @@ def stretched_dirs(demo_dirs):  # noqa: F811
 
 def _run():
     from streamlit.testing.v1 import AppTest
-    return AppTest.from_file(str(APP), default_timeout=180).run()
+    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    if not at.exception:
+        at.sidebar.radio[0].set_value("A clip on this machine").run()
+    return at
 
 
 def _fps_box(at):

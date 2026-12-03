@@ -90,8 +90,10 @@ def test_store_jpeg_frames_registers_a_clip_without_decoding(synthetic_video, tm
     assert hit and got == frames
 
 
-def test_app_upload_save_button_end_to_end(demo_dirs, tmp_path_factory):  # noqa: F811
-    """Pretend an upload was analysed, press Save, and find it under Saved analysis."""
+def test_app_upload_is_saved_to_the_library_automatically(demo_dirs, tmp_path_factory):  # noqa: F811
+    """Pretend an upload was analysed: its record lands in the swing library without a button."""
+    import json
+
     from streamlit.testing.v1 import AppTest
 
     base, _ = demo_dirs
@@ -102,18 +104,14 @@ def test_app_upload_save_button_end_to_end(demo_dirs, tmp_path_factory):  # noqa
 
     at = AppTest.from_file(str(APP), default_timeout=180)
     at.session_state["upload"] = dict(dir=str(up_dir), video=clip, info=probe_video(clip), seq=seq,
-                                      backend="mediapipe", source="uploaded: Phone Clip.mp4", labels=None)
+                                      backend="mediapipe", source="uploaded: Phone Clip.mp4", labels=None,
+                                      local=False)
     at.run()
-    at.sidebar.radio[0].set_value("Upload a video").run()
     assert not at.exception
-    assert at.sidebar.text_input[0].value == "Phone_Clip"
-    at.sidebar.button[-1].click().run()
-    assert not at.exception
-    assert (base / "raw" / "Phone_Clip.mp4").exists() and (base / "outputs" / "Phone_Clip.npz").exists()
-    assert list((base / "outputs" / ".frame_cache").glob("Phone_Clip_*.frames.npz"))
-    assert any("Saved as" in s.value for s in at.sidebar.success)
-    # it now appears under Saved analysis; the upload's temp path wrote no cache of its own
-    at.sidebar.radio[0].set_value("Saved analysis").run()
-    assert not at.exception
-    assert "Phone_Clip.mp4" in list(at.sidebar.selectbox[0].options)
-    assert not list((base / "outputs" / ".frame_cache").glob("*Phone Clip*"))
+    assert not at.button or all(b.label != "Save clip and keypoints" for b in at.button)
+    saved = list((base / "outputs" / "swings").glob("Phone_Clip-*/swing.json"))
+    assert len(saved) == 1
+    rec = json.loads(saved[0].read_text())
+    assert rec["source"]["video"] == "Phone Clip.mp4" and rec["timing"]["tempo_ratio"] is not None
+    assert any("Saved to the swing library" in c.value for c in at.caption)
+    assert not list((base / "outputs" / ".frame_cache").glob("*Phone Clip*"))  # uploads are not frame-cached

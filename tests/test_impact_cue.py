@@ -285,9 +285,9 @@ def test_ball_cue_cached_runs_once_and_survives_a_bad_cache_file(synthetic_swing
 def test_app_says_why_when_no_ball_is_found_and_keeps_hand_impact(demo_dirs):
     from streamlit.testing.v1 import AppTest
 
-    from test_demo import APP
+    from test_demo import _run
 
-    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    at = _run()
     assert not at.exception
     assert any("Find impact from the ball" in c.label for c in at.sidebar.checkbox)
     caps = [c.value for c in at.caption] + [s.value for s in at.success]
@@ -297,9 +297,9 @@ def test_app_says_why_when_no_ball_is_found_and_keeps_hand_impact(demo_dirs):
 def test_app_ball_cue_checkbox_turns_it_off(demo_dirs):
     from streamlit.testing.v1 import AppTest
 
-    from test_demo import APP
+    from test_demo import _run
 
-    at = AppTest.from_file(str(APP), default_timeout=180).run()
+    at = _run()
     box = next(c for c in at.sidebar.checkbox if "Find impact from the ball" in c.label)
     box.uncheck().run()
     assert not at.exception

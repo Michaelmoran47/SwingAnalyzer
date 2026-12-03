@@ -44,6 +44,43 @@ METRIC_INFO: dict[str, tuple[str, str]] = {
 }
 
 
+# metric -> short name for the summary cards
+DISPLAY_NAMES: dict[str, str] = {
+    "backswing_s": "Backswing",
+    "downswing_s": "Downswing",
+    "tempo_ratio": "Tempo",
+    "spine_angle_address_deg": "Spine, address",
+    "spine_angle_top_deg": "Spine, top",
+    "spine_angle_impact_deg": "Spine, impact",
+    "spine_angle_change_to_impact_deg": "Spine change",
+    "hip_toward_ball_top_torso": "Hips to ball, top",
+    "hip_toward_ball_impact_torso": "Hips to ball, impact",
+    "hip_slide_top_torso": "Hip slide, top",
+    "hip_slide_impact_torso": "Hip slide, impact",
+    "head_sway_top_torso": "Head sway, top",
+    "head_sway_impact_torso": "Head sway, impact",
+    "head_sway_max_excursion_torso": "Head sway, most",
+    "shoulder_turn_proxy_top_deg": "Shoulder turn*, top",
+    "hip_turn_proxy_top_deg": "Hip turn*, top",
+}
+
+
+def format_value(name: str, v: float | None) -> str:
+    """A metric value as shown on a card: degrees, seconds, torso lengths or a ratio."""
+    if v is None:
+        return "–"
+    unit = METRIC_INFO.get(name, ("", ""))[0]
+    if unit.startswith("deg"):
+        return f"{v:.1f}°"
+    if unit == "s":
+        return f"{v:.2f} s"
+    if unit == "ratio":
+        return f"{v:.1f} : 1"
+    if unit == "torso lengths":
+        return f"{v:+.2f}"
+    return f"{v:.3g}"
+
+
 @dataclass
 class Analysis:
     raw: PoseSequence
